@@ -1,0 +1,1255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Justin vs. Eddie — Live Investment Portfolio Tracker (SEK)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #0f172a; }
+    .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+    .card-shadow { box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04); }
+    @keyframes flashGreen { 0% { background-color: rgba(16, 185, 129, 0.25); } 100% { background-color: transparent; } }
+    @keyframes flashRed { 0% { background-color: rgba(244, 63, 94, 0.25); } 100% { background-color: transparent; } }
+    .flash-up { animation: flashGreen 1.1s ease-out; }
+    .flash-down { animation: flashRed 1.1s ease-out; }
+  </style>
+</head>
+<body class="min-h-screen pb-14">
+
+  <!-- Top Navigation & Live Feed Controls -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm tracking-tight">
+          J/E
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900">Portfolio Arena · Justin vs. Eddie</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+              SEK · Multi-Source Live
+            </span>
+          </div>
+          <p class="text-xs text-slate-500">Nasdaq Stockholm · Yahoo Finance (.ST) · Avanza.se &bull; Click any market price to edit</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Feed Status Pill -->
+        <div id="feed-status-pill" class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700">
+          <span id="feed-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="feed-status-text">Initializing feed...</span>
+        </div>
+
+        <!-- Sync Live Prices -->
+        <button id="sync-btn" onclick="syncAllPrices(true)" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 active:scale-[0.99] transition shadow-sm">
+          <svg id="sync-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          Sync Live Prices
+        </button>
+
+        <!-- Export / Import / Reset -->
+        <div class="flex items-center gap-1 border-l border-slate-200 pl-2">
+          <button onclick="exportData()" title="Export backup JSON" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium transition">
+            Export
+          </button>
+          <label title="Import backup JSON" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium transition cursor-pointer">
+            Import
+            <input type="file" id="import-file" accept=".json" class="hidden" onchange="importData(event)" />
+          </label>
+          <button onclick="resetAllData()" title="Reset to initial Dec 2 portfolios" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-rose-600 hover:bg-rose-50 text-xs font-medium transition">
+            Reset
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+
+    <!-- Diagnostic Banner (shown if CORS / network blocks live quotes) -->
+    <div id="cors-banner" class="hidden rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div class="flex items-start sm:items-center gap-2.5">
+        <span class="text-base leading-none">⚠️</span>
+        <div>
+          <span class="font-semibold">Partial or Blocked Live Feed:</span>
+          <span id="cors-banner-msg">Some external quote proxies were blocked or rate-limited. Click any <strong>Market Price</strong> cell to update manually (shared tickers like Swedbank A auto-sync across both portfolios).</span>
+        </div>
+      </div>
+      <button onclick="document.getElementById('cors-banner').classList.add('hidden')" class="self-end sm:self-auto text-amber-700 hover:text-amber-950 font-semibold underline shrink-0">Dismiss</button>
+    </div>
+
+    <!-- Head-to-Head Comparison Bar -->
+    <section class="bg-white rounded-2xl border border-slate-200 card-shadow p-4 sm:p-5">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Head-to-Head Performance</span>
+          <div id="leader-headline" class="text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5">
+            Calculating standings...
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-xs">
+          <div class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+            <span class="text-slate-500 block">Combined Capital</span>
+            <span id="combined-capital" class="mono font-bold text-sm text-slate-900">100,000.00 SEK</span>
+          </div>
+          <div class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+            <span class="text-slate-500 block">Combined Net Value</span>
+            <span id="combined-value" class="mono font-bold text-sm text-slate-900">—</span>
+          </div>
+          <div class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+            <span class="text-slate-500 block">Combined Total P&amp;L</span>
+            <span id="combined-pnl" class="mono font-bold text-sm">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tug-of-war Performance Bar -->
+      <div class="mt-4">
+        <div class="flex justify-between text-xs font-semibold mb-1.5">
+          <span id="bar-label-justin" class="text-indigo-700">Justin: 0.00%</span>
+          <span id="bar-spread" class="mono text-slate-500">Spread: 0.00 SEK</span>
+          <span id="bar-label-eddie" class="text-teal-700">Eddie: 0.00%</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden flex">
+          <div id="bar-justin" class="bg-indigo-600 h-full transition-all duration-500" style="width: 50%"></div>
+          <div id="bar-eddie" class="bg-teal-500 h-full transition-all duration-500" style="width: 50%"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Side-by-Side Portfolio Cards & Tables -->
+    <section class="grid grid-cols-1 xl:grid-cols-2 gap-6" id="portfolios-grid">
+      <!-- Rendered dynamically by JS -->
+    </section>
+
+  </main>
+
+  <!-- Add / Edit Holding Modal -->
+  <div id="holding-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h3 id="modal-title" class="text-base font-bold text-slate-900">Add Investment</h3>
+          <p id="modal-subtitle" class="text-xs text-slate-500">Deploy uninvested SEK cash into stocks or funds</p>
+        </div>
+        <button onclick="closeHoldingModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">✕</button>
+      </div>
+
+      <form id="holding-form" onsubmit="saveHoldingForm(event)" class="p-5 space-y-4">
+        <input type="hidden" id="form-investor" />
+        <input type="hidden" id="form-holding-id" />
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Asset Type</label>
+            <select id="form-type" onchange="toggleFormAssetType()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="stock">Stock (Shares)</option>
+              <option value="fund">Mutual Fund (SEK Amount)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Trade Date</label>
+            <input type="text" id="form-date" placeholder="e.g. Dec 2" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Instrument Name</label>
+          <input type="text" id="form-name" placeholder="e.g. Volvo B or Avanza Zero" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <!-- Ticker & Orderbook Mapping -->
+        <div class="grid grid-cols-3 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Yahoo .ST Ticker</label>
+            <input type="text" id="form-yahoo" placeholder="e.g. VOLV-B.ST" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nasdaq Symbol</label>
+            <input type="text" id="form-nasdaq" placeholder="e.g. VOLV B" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Avanza ID</label>
+            <input type="text" id="form-avanza" placeholder="e.g. 5269" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Stock Inputs -->
+        <div id="stock-fields" class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Shares (Qty)</label>
+            <input type="number" step="any" min="0.0001" id="form-shares" oninput="recalcModalPreview()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Buy Price (SEK)</label>
+            <input type="number" step="any" min="0.0001" id="form-buy-price" oninput="recalcModalPreview()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Market Price</label>
+            <input type="number" step="any" min="0.0001" id="form-market-price" oninput="recalcModalPreview()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Fund Inputs -->
+        <div id="fund-fields" class="hidden grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Invested Cost (SEK)</label>
+            <input type="number" step="any" min="1" id="form-fund-cost" oninput="recalcModalPreview()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Current Value (SEK)</label>
+            <input type="number" step="any" min="0" id="form-fund-value" oninput="recalcModalPreview()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Merge existing prompt -->
+        <div id="merge-notice" class="hidden rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2 text-xs text-indigo-800 flex items-center justify-between">
+          <span>Existing position found! Merge using weighted average cost?</span>
+          <input type="checkbox" id="form-merge-existing" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+        </div>
+
+        <div class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-center justify-between text-xs">
+          <span class="text-slate-600">Total Cost Basis: <strong id="modal-cost-preview" class="mono text-slate-900">0.00 SEK</strong></span>
+          <span class="text-slate-600">Available Cash: <strong id="modal-cash-preview" class="mono text-emerald-700">0.00 SEK</strong></span>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeHoldingModal()" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">Save Position</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Sell / Trim Modal -->
+  <div id="sell-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Sell / Trim Position</h3>
+          <p id="sell-subtitle" class="text-xs text-slate-500">Proceeds return to uninvested SEK cash</p>
+        </div>
+        <button onclick="closeSellModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="executeSellForm(event)" class="p-5 space-y-4">
+        <input type="hidden" id="sell-investor" />
+        <input type="hidden" id="sell-holding-id" />
+        <div id="sell-stock-inputs" class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Shares to Sell</label>
+            <input type="number" step="any" id="sell-shares" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mono" />
+            <span id="sell-max-hint" class="text-[11px] text-slate-400"></span>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Sale Price (SEK)</label>
+            <input type="number" step="any" id="sell-price" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mono" />
+          </div>
+        </div>
+        <div id="sell-fund-inputs" class="hidden">
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Redemption Amount (SEK)</label>
+          <input type="number" step="any" id="sell-fund-amount" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm mono" />
+          <span id="sell-fund-max-hint" class="text-[11px] text-slate-400"></span>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeSellModal()" class="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700">Confirm Sale</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'justin_eddie_portfolio_v4_multisource';
+
+    const DEFAULT_STATE = {
+      justin: {
+        name: 'Justin',
+        accent: 'indigo',
+        initialCapital: 50000,
+        realizedPnL: 0,
+        holdings: [
+          {
+            id: 'j-inve',
+            type: 'stock',
+            name: 'Investor A (SE)',
+            yahooTicker: 'INVE-A.ST',
+            nasdaqSymbol: 'INVE A',
+            avanzaId: '5246',
+            avanzaUrl: 'https://www.avanza.se/aktier/om-aktien.html/5246/investor-a',
+            shares: 18,
+            buyPrice: 408.80,
+            marketPrice: 413.40,
+            date: 'Dec 2',
+            quoteSource: 'Snapshot',
+            quoteTime: ''
+          },
+          {
+            id: 'j-swed',
+            type: 'stock',
+            name: 'Swedbank A (SE)',
+            yahooTicker: 'SWED-A.ST',
+            nasdaqSymbol: 'SWED A',
+            avanzaId: '5241',
+            avanzaUrl: 'https://www.avanza.se/aktier/om-aktien.html/5241/swedbank-a',
+            shares: 21,
+            buyPrice: 411.30,
+            marketPrice: 410.10,
+            date: 'Dec 2',
+            quoteSource: 'Snapshot',
+            quoteTime: ''
+          },
+          {
+            id: 'j-asmdee',
+            type: 'stock',
+            name: 'Asmodee',
+            yahooTicker: 'ASMDEE-B.ST',
+            nasdaqSymbol: 'ASMDEE B',
+            avanzaId: '1961461',
+            avanzaUrl: 'https://www.avanza.se/aktier/om-aktien.html/1961461/asmodee-group-b',
+            shares: 32,
+            buyPrice: 154.40,
+            marketPrice: 156.20,
+            date: 'Dec 2',
+            quoteSource: 'Snapshot',
+            quoteTime: ''
+          },
+          {
+            id: 'j-avaglobal',
+            type: 'fund',
+            name: 'Avanza Global',
+            yahooTicker: '',
+            nasdaqSymbol: '',
+            avanzaId: '878733',
+            avanzaUrl: 'https://www.avanza.se/fonder/om-fonden.html/878733/avanza-global',
+            costBasis: 10500.00,
+            currentValue: 10500.00,
+            baseNav: null,
+            date: 'Dec 2',
+            quoteSource: 'Fund NAV',
+            quoteTime: ''
+          }
+        ]
+      },
+      eddie: {
+        name: 'Eddie',
+        accent: 'teal',
+        initialCapital: 50000,
+        realizedPnL: 0,
+        holdings: [
+          {
+            id: 'e-shb',
+            type: 'stock',
+            name: 'Handelsbanken A',
+            yahooTicker: 'SHB-A.ST',
+            nasdaqSymbol: 'SHB A',
+            avanzaId: '5264',
+            avanzaUrl: 'https://www.avanza.se/aktier/om-aktien.html/5264/handelsbanken-a',
+            shares: 60,
+            buyPrice: 160.10,
+            marketPrice: 161.70,
+            date: 'Dec 2',
+            quoteSource: 'Snapshot',
+            quoteTime: ''
+          },
+          {
+            id: 'e-swed',
+            type: 'stock',
+            name: 'Swedbank A',
+            yahooTicker: 'SWED-A.ST',
+            nasdaqSymbol: 'SWED A',
+            avanzaId: '5241',
+            avanzaUrl: 'https://www.avanza.se/aktier/om-aktien.html/5241/swedbank-a',
+            shares: 24,
+            buyPrice: 411.40,
+            marketPrice: 410.10,
+            date: 'Dec 2',
+            quoteSource: 'Snapshot',
+            quoteTime: ''
+          },
+          {
+            id: 'e-avaglobal',
+            type: 'fund',
+            name: 'Avanza Global',
+            yahooTicker: '',
+            nasdaqSymbol: '',
+            avanzaId: '878733',
+            avanzaUrl: 'https://www.avanza.se/fonder/om-fonden.html/878733/avanza-global',
+            costBasis: 5000.00,
+            currentValue: 5000.00,
+            baseNav: null,
+            date: 'Dec 2',
+            quoteSource: 'Fund NAV',
+            quoteTime: ''
+          },
+          {
+            id: 'e-avausa',
+            type: 'fund',
+            name: 'Avanza USA',
+            yahooTicker: '',
+            nasdaqSymbol: '',
+            avanzaId: '1037364',
+            avanzaUrl: 'https://www.avanza.se/fonder/om-fonden.html/1037364/avanza-usa',
+            costBasis: 5000.00,
+            currentValue: 5000.00,
+            baseNav: null,
+            date: 'Dec 2',
+            quoteSource: 'Fund NAV',
+            quoteTime: ''
+          }
+        ]
+      }
+    };
+
+    let state = loadState();
+    let priceFlashMap = {};
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(DEFAULT_STATE));
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function fmtSEK(num) {
+      return new Intl.NumberFormat('sv-SE', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      }).format(num) + ' SEK';
+    }
+
+    function fmtNum(num, dec = 2) {
+      return new Intl.NumberFormat('sv-SE', {
+        minimumFractionDigits: dec,
+        maximumFractionDigits: dec
+      }).format(num);
+    }
+
+    function fmtSignedSEK(num) {
+      const sign = num > 0.004 ? '+' : (num < -0.004 ? '−' : '');
+      return `${sign}${fmtSEK(Math.abs(num))}`;
+    }
+
+    function fmtSignedPct(num) {
+      const sign = num > 0.004 ? '+' : (num < -0.004 ? '−' : '');
+      return `${sign}${Math.abs(num).toFixed(2)}%`;
+    }
+
+    function computePortfolioMetrics(p) {
+      let investedCost = 0;
+      let marketValue = 0;
+
+      p.holdings.forEach(h => {
+        if (h.type === 'stock') {
+          investedCost += h.shares * h.buyPrice;
+          marketValue += h.shares * h.marketPrice;
+        } else {
+          investedCost += h.costBasis;
+          marketValue += h.currentValue;
+        }
+      });
+
+      const uninvestedCash = p.initialCapital + (p.realizedPnL || 0) - investedCost;
+      const unrealizedPnL = marketValue - investedCost;
+      const totalPnL = unrealizedPnL + (p.realizedPnL || 0);
+      const totalValue = marketValue + uninvestedCash;
+      const returnPct = p.initialCapital > 0 ? (totalPnL / p.initialCapital) * 100 : 0;
+      const investedPct = investedCost > 0 ? (unrealizedPnL / investedCost) * 100 : 0;
+
+      return {
+        investedCost,
+        marketValue,
+        uninvestedCash,
+        unrealizedPnL,
+        realizedPnL: p.realizedPnL || 0,
+        totalPnL,
+        totalValue,
+        returnPct,
+        investedPct
+      };
+    }
+
+    // --- MULTI-SOURCE LIVE QUOTE ENGINE (Nasdaq Stockholm + Yahoo .ST + Avanza.se) ---
+    async function fetchWithProxies(targetUrl, parseFn, timeoutMs = 6500) {
+      const candidates = [
+        targetUrl,
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+        `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`,
+        `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`
+      ];
+
+      for (const url of candidates) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+          clearTimeout(timer);
+          if (!res.ok) continue;
+          const text = await res.text();
+          const parsed = parseFn(text);
+          if (parsed && typeof parsed.price === 'number' && parsed.price > 0) {
+            return parsed;
+          }
+        } catch (err) {
+          clearTimeout(timer);
+        }
+      }
+      return null;
+    }
+
+    async function fetchNasdaqEuropeStock(symbol) {
+      if (!symbol) return null;
+      const encoded = encodeURIComponent(symbol);
+      const url = `https://api.nasdaq.com/api/nordic/instruments/${encoded}/info?assetClass=shares`;
+      const altUrl = `https://www.nasdaq.com/api/nordic/instruments/${encoded}/summary?assetClass=shares`;
+
+      const parser = (raw) => {
+        const json = JSON.parse(raw);
+        const data = json?.data || json;
+        const candidates = [
+          data?.lastSalePrice,
+          data?.summaryData?.LastSalePrice?.value,
+          data?.primaryData?.lastSalePrice,
+          data?.quote?.lastPrice
+        ];
+        for (const c of candidates) {
+          if (typeof c === 'number' && c > 0) return { price: c, source: 'Nasdaq' };
+          if (typeof c === 'string') {
+            const num = parseFloat(c.replace(/[^\d.,-]/g, '').replace(',', '.'));
+            if (!isNaN(num) && num > 0) return { price: num, source: 'Nasdaq' };
+          }
+        }
+        return null;
+      };
+
+      return (await fetchWithProxies(url, parser)) || (await fetchWithProxies(altUrl, parser));
+    }
+
+    async function fetchYahooStockholmStock(ticker) {
+      if (!ticker) return null;
+      const urlV8 = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=1d`;
+      const urlV7 = `https://query2.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(ticker)}`;
+
+      const parseV8 = (raw) => {
+        const json = JSON.parse(raw);
+        const price = json?.chart?.result?.[0]?.meta?.regularMarketPrice;
+        if (typeof price === 'number' && price > 0) {
+          return { price, source: 'Yahoo .ST' };
+        }
+        return null;
+      };
+
+      const parseV7 = (raw) => {
+        const json = JSON.parse(raw);
+        const price = json?.quoteResponse?.result?.[0]?.regularMarketPrice;
+        if (typeof price === 'number' && price > 0) {
+          return { price, source: 'Yahoo .ST' };
+        }
+        return null;
+      };
+
+      return (await fetchWithProxies(urlV8, parseV8)) || (await fetchWithProxies(urlV7, parseV7));
+    }
+
+    async function fetchAvanzaStock(orderbookId) {
+      if (!orderbookId) return null;
+      const apiUrl = `https://www.avanza.se/_api/market-guide/stock/${orderbookId}`;
+      const parseApi = (raw) => {
+        const json = JSON.parse(raw);
+        const price = json?.quote?.lastPrice;
+        if (typeof price === 'number' && price > 0) {
+          return { price, source: 'Avanza' };
+        }
+        return null;
+      };
+      return await fetchWithProxies(apiUrl, parseApi);
+    }
+
+    async function fetchAvanzaFund(orderbookId) {
+      if (!orderbookId) return null;
+      const apiUrl = `https://www.avanza.se/_api/fund-guide/guide/${orderbookId}`;
+      const parseFund = (raw) => {
+        const json = JSON.parse(raw);
+        const nav = json?.nav;
+        if (typeof nav === 'number' && nav > 0) {
+          return { price: nav, source: 'Avanza NAV' };
+        }
+        return null;
+      };
+      return await fetchWithProxies(apiUrl, parseFund);
+    }
+
+    async function fetchBestQuoteForHolding(h) {
+      if (h.type === 'stock') {
+        // Priority 1: Yahoo Finance .ST (fast JSON regularMarketPrice for Stockholm stocks)
+        // Priority 2: Nasdaq Stockholm European Market Activity
+        // Priority 3: Avanza.se Senast betalt (quote.lastPrice)
+        const quote =
+          (await fetchYahooStockholmStock(h.yahooTicker)) ||
+          (await fetchNasdaqEuropeStock(h.nasdaqSymbol)) ||
+          (await fetchAvanzaStock(h.avanzaId));
+        return quote;
+      } else {
+        return await fetchAvanzaFund(h.avanzaId);
+      }
+    }
+
+    async function syncAllPrices(manualTrigger = false) {
+      const btn = document.getElementById('sync-btn');
+      const icon = document.getElementById('sync-icon');
+      const dot = document.getElementById('feed-dot');
+      const statusText = document.getElementById('feed-status-text');
+
+      btn.disabled = true;
+      icon.classList.add('animate-spin');
+      dot.className = 'w-2 h-2 rounded-full bg-indigo-500 animate-ping';
+      statusText.textContent = 'Syncing Nasdaq / Yahoo .ST / Avanza...';
+
+      // Collect unique instruments across both portfolios
+      const instrumentMap = new Map();
+      ['justin', 'eddie'].forEach(key => {
+        state[key].holdings.forEach(h => {
+          const sig = `${h.type}:${h.yahooTicker || ''}:${h.nasdaqSymbol || ''}:${h.avanzaId || ''}:${h.name}`;
+          if (!instrumentMap.has(sig)) {
+            instrumentMap.set(sig, h);
+          }
+        });
+      });
+
+      let successCount = 0;
+      let totalCount = instrumentMap.size;
+      const nowStr = new Date().toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+
+      await Promise.all(
+        Array.from(instrumentMap.entries()).map(async ([sig, sampleHolding]) => {
+          const result = await fetchBestQuoteForHolding(sampleHolding);
+          if (result && result.price > 0) {
+            successCount++;
+            ['justin', 'eddie'].forEach(key => {
+              state[key].holdings.forEach(h => {
+                const hSig = `${h.type}:${h.yahooTicker || ''}:${h.nasdaqSymbol || ''}:${h.avanzaId || ''}:${h.name}`;
+                if (hSig === sig) {
+                  if (h.type === 'stock') {
+                    if (Math.abs(h.marketPrice - result.price) > 0.0001) {
+                      priceFlashMap[h.id] = result.price > h.marketPrice ? 'up' : 'down';
+                    }
+                    h.marketPrice = result.price;
+                  } else {
+                    if (!h.baseNav) {
+                      h.baseNav = result.price;
+                    } else if (h.baseNav > 0) {
+                      const ratio = result.price / h.baseNav;
+                      h.currentValue = Number((h.costBasis * ratio).toFixed(2));
+                    }
+                  }
+                  h.quoteSource = result.source;
+                  h.quoteTime = nowStr;
+                }
+              });
+            });
+          }
+        })
+      );
+
+      saveState();
+      renderAll();
+
+      btn.disabled = false;
+      icon.classList.remove('animate-spin');
+
+      if (successCount === totalCount && totalCount > 0) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        statusText.textContent = `Live synced (${successCount}/${totalCount}) · ${nowStr}`;
+        document.getElementById('cors-banner').classList.add('hidden');
+      } else if (successCount > 0) {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+        statusText.textContent = `Partial sync (${successCount}/${totalCount}) · ${nowStr}`;
+        if (manualTrigger) document.getElementById('cors-banner').classList.remove('hidden');
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        statusText.textContent = `Feed blocked · Using saved prices`;
+        document.getElementById('cors-banner').classList.remove('hidden');
+      }
+    }
+
+    // Inline Market Price Edit (auto-syncs shared stocks across Justin & Eddie)
+    function startInlinePriceEdit(investorKey, holdingId) {
+      const p = state[investorKey];
+      const h = p.holdings.find(item => item.id === holdingId);
+      if (!h) return;
+
+      const currentVal = h.type === 'stock' ? h.marketPrice : h.currentValue;
+      const label = h.type === 'stock'
+        ? `Enter current market price (Senast betalt in SEK) for ${h.name}:`
+        : `Enter current market value (SEK) for ${h.name}:`;
+
+      const input = prompt(label, currentVal);
+      if (input === null) return;
+      const parsed = parseFloat(input.replace(',', '.'));
+      if (isNaN(parsed) || parsed < 0) {
+        alert('Please enter a valid positive number.');
+        return;
+      }
+
+      const nowStr = new Date().toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+
+      if (h.type === 'stock') {
+        // Propagate to any matching stock across both portfolios
+        ['justin', 'eddie'].forEach(k => {
+          state[k].holdings.forEach(item => {
+            const sameTicker = (h.yahooTicker && item.yahooTicker === h.yahooTicker) ||
+                               (h.avanzaId && item.avanzaId === h.avanzaId) ||
+                               item.id === h.id;
+            if (item.type === 'stock' && sameTicker) {
+              priceFlashMap[item.id] = parsed >= item.marketPrice ? 'up' : 'down';
+              item.marketPrice = parsed;
+              item.quoteSource = 'Manual';
+              item.quoteTime = nowStr;
+            }
+          });
+        });
+      } else {
+        h.currentValue = parsed;
+        h.quoteSource = 'Manual';
+        h.quoteTime = nowStr;
+      }
+
+      saveState();
+      renderAll();
+    }
+
+    function adjustCapital(investorKey) {
+      const p = state[investorKey];
+      const input = prompt(`Add or withdraw SEK capital for ${p.name} (use negative e.g. -5000 to withdraw):`, '5000');
+      if (input === null) return;
+      const delta = parseFloat(input.replace(',', '.'));
+      if (isNaN(delta)) return;
+      p.initialCapital = Math.max(0, p.initialCapital + delta);
+      saveState();
+      renderAll();
+    }
+
+    // --- ADD / EDIT / SELL / DELETE MODALS ---
+    function openAddModal(investorKey) {
+      document.getElementById('form-investor').value = investorKey;
+      document.getElementById('form-holding-id').value = '';
+      document.getElementById('modal-title').textContent = `Add Investment — ${state[investorKey].name}`;
+      document.getElementById('modal-subtitle').textContent = 'Deploy uninvested cash into a new or existing position';
+
+      document.getElementById('form-type').value = 'stock';
+      document.getElementById('form-date').value = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      document.getElementById('form-name').value = '';
+      document.getElementById('form-yahoo').value = '';
+      document.getElementById('form-nasdaq').value = '';
+      document.getElementById('form-avanza').value = '';
+      document.getElementById('form-shares').value = '';
+      document.getElementById('form-buy-price').value = '';
+      document.getElementById('form-market-price').value = '';
+      document.getElementById('form-fund-cost').value = '';
+      document.getElementById('form-fund-value').value = '';
+      document.getElementById('merge-notice').classList.add('hidden');
+
+      toggleFormAssetType();
+      recalcModalPreview();
+      document.getElementById('holding-modal').classList.remove('hidden');
+    }
+
+    function openEditModal(investorKey, holdingId) {
+      const h = state[investorKey].holdings.find(item => item.id === holdingId);
+      if (!h) return;
+
+      document.getElementById('form-investor').value = investorKey;
+      document.getElementById('form-holding-id').value = holdingId;
+      document.getElementById('modal-title').textContent = `Edit Position — ${h.name}`;
+      document.getElementById('modal-subtitle').textContent = `Adjust quantity, cost basis, or ticker mapping for ${state[investorKey].name}`;
+
+      document.getElementById('form-type').value = h.type;
+      document.getElementById('form-date').value = h.date || 'Dec 2';
+      document.getElementById('form-name').value = h.name;
+      document.getElementById('form-yahoo').value = h.yahooTicker || '';
+      document.getElementById('form-nasdaq').value = h.nasdaqSymbol || '';
+      document.getElementById('form-avanza').value = h.avanzaId || '';
+
+      if (h.type === 'stock') {
+        document.getElementById('form-shares').value = h.shares;
+        document.getElementById('form-buy-price').value = h.buyPrice;
+        document.getElementById('form-market-price').value = h.marketPrice;
+      } else {
+        document.getElementById('form-fund-cost').value = h.costBasis;
+        document.getElementById('form-fund-value').value = h.currentValue;
+      }
+
+      document.getElementById('merge-notice').classList.add('hidden');
+      toggleFormAssetType();
+      recalcModalPreview();
+      document.getElementById('holding-modal').classList.remove('hidden');
+    }
+
+    function closeHoldingModal() {
+      document.getElementById('holding-modal').classList.add('hidden');
+    }
+
+    function toggleFormAssetType() {
+      const type = document.getElementById('form-type').value;
+      document.getElementById('stock-fields').classList.toggle('hidden', type !== 'stock');
+      document.getElementById('fund-fields').classList.toggle('hidden', type !== 'fund');
+      recalcModalPreview();
+    }
+
+    function recalcModalPreview() {
+      const investorKey = document.getElementById('form-investor').value;
+      if (!investorKey) return;
+      const metrics = computePortfolioMetrics(state[investorKey]);
+      const type = document.getElementById('form-type').value;
+
+      let cost = 0;
+      if (type === 'stock') {
+        const s = parseFloat(document.getElementById('form-shares').value) || 0;
+        const b = parseFloat(document.getElementById('form-buy-price').value) || 0;
+        cost = s * b;
+      } else {
+        cost = parseFloat(document.getElementById('form-fund-cost').value) || 0;
+      }
+
+      document.getElementById('modal-cost-preview').textContent = fmtSEK(cost);
+      document.getElementById('modal-cash-preview').textContent = fmtSEK(metrics.uninvestedCash);
+    }
+
+    function saveHoldingForm(e) {
+      e.preventDefault();
+      const investorKey = document.getElementById('form-investor').value;
+      const existingId = document.getElementById('form-holding-id').value;
+      const p = state[investorKey];
+
+      const type = document.getElementById('form-type').value;
+      const date = document.getElementById('form-date').value.trim() || 'Dec 2';
+      const name = document.getElementById('form-name').value.trim();
+      const yahooTicker = document.getElementById('form-yahoo').value.trim().toUpperCase();
+      const nasdaqSymbol = document.getElementById('form-nasdaq').value.trim().toUpperCase();
+      const avanzaId = document.getElementById('form-avanza').value.trim();
+
+      const avanzaUrl = avanzaId
+        ? (type === 'stock'
+            ? `https://www.avanza.se/aktier/om-aktien.html/${avanzaId}`
+            : `https://www.avanza.se/fonder/om-fonden.html/${avanzaId}`)
+        : '';
+
+      if (type === 'stock') {
+        const shares = parseFloat(document.getElementById('form-shares').value);
+        const buyPrice = parseFloat(document.getElementById('form-buy-price').value);
+        const marketPrice = parseFloat(document.getElementById('form-market-price').value) || buyPrice;
+
+        if (existingId) {
+          const idx = p.holdings.findIndex(h => h.id === existingId);
+          if (idx !== -1) {
+            p.holdings[idx] = {
+              ...p.holdings[idx],
+              type, name, yahooTicker, nasdaqSymbol, avanzaId, avanzaUrl,
+              shares, buyPrice, marketPrice, date
+            };
+          }
+        } else {
+          // Check if matching stock already exists to average-in
+          const match = p.holdings.find(h =>
+            h.type === 'stock' &&
+            ((yahooTicker && h.yahooTicker === yahooTicker) ||
+             (avanzaId && h.avanzaId === avanzaId) ||
+             h.name.toLowerCase() === name.toLowerCase())
+          );
+
+          if (match) {
+            const totalShares = match.shares + shares;
+            const weightedBuy = ((match.shares * match.buyPrice) + (shares * buyPrice)) / totalShares;
+            match.shares = Number(totalShares.toFixed(4));
+            match.buyPrice = Number(weightedBuy.toFixed(4));
+            match.marketPrice = marketPrice;
+            match.date = date;
+          } else {
+            p.holdings.push({
+              id: `${investorKey[0]}-${Date.now()}`,
+              type: 'stock',
+              name, yahooTicker, nasdaqSymbol, avanzaId, avanzaUrl,
+              shares, buyPrice, marketPrice, date,
+              quoteSource: 'Manual',
+              quoteTime: ''
+            });
+          }
+        }
+      } else {
+        const costBasis = parseFloat(document.getElementById('form-fund-cost').value);
+        const currentValue = parseFloat(document.getElementById('form-fund-value').value) || costBasis;
+
+        if (existingId) {
+          const idx = p.holdings.findIndex(h => h.id === existingId);
+          if (idx !== -1) {
+            p.holdings[idx] = {
+              ...p.holdings[idx],
+              type, name, yahooTicker, nasdaqSymbol, avanzaId, avanzaUrl,
+              costBasis, currentValue, date
+            };
+          }
+        } else {
+          const match = p.holdings.find(h =>
+            h.type === 'fund' &&
+            ((avanzaId && h.avanzaId === avanzaId) || h.name.toLowerCase() === name.toLowerCase())
+          );
+          if (match) {
+            match.costBasis += costBasis;
+            match.currentValue += currentValue;
+            match.date = date;
+          } else {
+            p.holdings.push({
+              id: `${investorKey[0]}-${Date.now()}`,
+              type: 'fund',
+              name, yahooTicker, nasdaqSymbol, avanzaId, avanzaUrl,
+              costBasis, currentValue, baseNav: null, date,
+              quoteSource: 'Manual',
+              quoteTime: ''
+            });
+          }
+        }
+      }
+
+      saveState();
+      closeHoldingModal();
+      renderAll();
+    }
+
+    function openSellModal(investorKey, holdingId) {
+      const h = state[investorKey].holdings.find(item => item.id === holdingId);
+      if (!h) return;
+
+      document.getElementById('sell-investor').value = investorKey;
+      document.getElementById('sell-holding-id').value = holdingId;
+      document.getElementById('sell-subtitle').textContent = `${state[investorKey].name} · ${h.name}`;
+
+      if (h.type === 'stock') {
+        document.getElementById('sell-stock-inputs').classList.remove('hidden');
+        document.getElementById('sell-fund-inputs').classList.add('hidden');
+        document.getElementById('sell-shares').value = h.shares;
+        document.getElementById('sell-shares').max = h.shares;
+        document.getElementById('sell-price').value = h.marketPrice;
+        document.getElementById('sell-max-hint').textContent = `Max: ${h.shares} shares`;
+      } else {
+        document.getElementById('sell-stock-inputs').classList.add('hidden');
+        document.getElementById('sell-fund-inputs').classList.remove('hidden');
+        document.getElementById('sell-fund-amount').value = h.currentValue;
+        document.getElementById('sell-fund-amount').max = h.currentValue;
+        document.getElementById('sell-fund-max-hint').textContent = `Current value: ${fmtSEK(h.currentValue)}`;
+      }
+
+      document.getElementById('sell-modal').classList.remove('hidden');
+    }
+
+    function closeSellModal() {
+      document.getElementById('sell-modal').classList.add('hidden');
+    }
+
+    function executeSellForm(e) {
+      e.preventDefault();
+      const investorKey = document.getElementById('sell-investor').value;
+      const holdingId = document.getElementById('sell-holding-id').value;
+      const p = state[investorKey];
+      const idx = p.holdings.findIndex(item => item.id === holdingId);
+      if (idx === -1) return;
+
+      const h = p.holdings[idx];
+      if (h.type === 'stock') {
+        const sellShares = parseFloat(document.getElementById('sell-shares').value);
+        const sellPrice = parseFloat(document.getElementById('sell-price').value);
+        if (isNaN(sellShares) || sellShares <= 0 || sellShares > h.shares + 0.0001) return;
+
+        const realized = (sellPrice - h.buyPrice) * sellShares;
+        p.realizedPnL = (p.realizedPnL || 0) + realized;
+
+        if (sellShares >= h.shares - 0.0001) {
+          p.holdings.splice(idx, 1);
+        } else {
+          h.shares = Number((h.shares - sellShares).toFixed(4));
+        }
+      } else {
+        const redeemVal = parseFloat(document.getElementById('sell-fund-amount').value);
+        if (isNaN(redeemVal) || redeemVal <= 0 || redeemVal > h.currentValue + 0.01) return;
+
+        const ratio = redeemVal / h.currentValue;
+        const proportionalCost = h.costBasis * ratio;
+        p.realizedPnL = (p.realizedPnL || 0) + (redeemVal - proportionalCost);
+
+        if (redeemVal >= h.currentValue - 0.01) {
+          p.holdings.splice(idx, 1);
+        } else {
+          h.costBasis = Number((h.costBasis - proportionalCost).toFixed(2));
+          h.currentValue = Number((h.currentValue - redeemVal).toFixed(2));
+        }
+      }
+
+      saveState();
+      closeSellModal();
+      renderAll();
+    }
+
+    function deleteHolding(investorKey, holdingId) {
+      const p = state[investorKey];
+      const h = p.holdings.find(item => item.id === holdingId);
+      if (!h) return;
+      if (!confirm(`Delete ${h.name} from ${p.name}'s portfolio and restore its cost basis to uninvested cash?`)) return;
+
+      p.holdings = p.holdings.filter(item => item.id !== holdingId);
+      saveState();
+      renderAll();
+    }
+
+    function exportData() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `justin_eddie_portfolio_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importData(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (imported.justin && imported.eddie) {
+            state = imported;
+            saveState();
+            renderAll();
+          } else {
+            alert('Invalid portfolio JSON format.');
+          }
+        } catch (err) {
+          alert('Could not read JSON file.');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    function resetAllData() {
+      if (!confirm('Reset both Justin and Eddie portfolios back to the original Dec 2 positions?')) return;
+      state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      saveState();
+      renderAll();
+    }
+
+    // --- RENDERING ---
+    function renderAll() {
+      const mJ = computePortfolioMetrics(state.justin);
+      const mE = computePortfolioMetrics(state.eddie);
+
+      // Head-to-head top summary
+      const diff = mJ.totalPnL - mE.totalPnL;
+      const leaderHeadline = document.getElementById('leader-headline');
+      if (Math.abs(diff) < 0.01) {
+        leaderHeadline.innerHTML = `<span class="text-slate-800">Tied Performance</span> <span class="text-sm font-medium text-slate-500 ml-1">(0.00 SEK difference)</span>`;
+      } else if (diff > 0) {
+        leaderHeadline.innerHTML = `<span class="text-indigo-600">Justin leads</span> by <span class="mono text-emerald-600">+${fmtSEK(diff)}</span> <span class="text-xs font-semibold text-slate-500">(${fmtSignedPct(mJ.returnPct - mE.returnPct)})</span>`;
+      } else {
+        leaderHeadline.innerHTML = `<span class="text-teal-600">Eddie leads</span> by <span class="mono text-emerald-600">+${fmtSEK(Math.abs(diff))}</span> <span class="text-xs font-semibold text-slate-500">(${fmtSignedPct(mE.returnPct - mJ.returnPct)})</span>`;
+      }
+
+      const combCap = state.justin.initialCapital + state.eddie.initialCapital;
+      const combVal = mJ.totalValue + mE.totalValue;
+      const combPnL = mJ.totalPnL + mE.totalPnL;
+
+      document.getElementById('combined-capital').textContent = fmtSEK(combCap);
+      document.getElementById('combined-value').textContent = fmtSEK(combVal);
+      const combEl = document.getElementById('combined-pnl');
+      combEl.textContent = `${fmtSignedSEK(combPnL)} (${fmtSignedPct(combCap > 0 ? (combPnL / combCap) * 100 : 0)})`;
+      combEl.className = `mono font-bold text-sm ${combPnL >= 0 ? 'text-emerald-600' : 'text-rose-600'}`;
+
+      document.getElementById('bar-label-justin').textContent = `Justin: ${fmtSignedPct(mJ.returnPct)} (${fmtSignedSEK(mJ.totalPnL)})`;
+      document.getElementById('bar-label-eddie').textContent = `Eddie: ${fmtSignedPct(mE.returnPct)} (${fmtSignedSEK(mE.totalPnL)})`;
+      document.getElementById('bar-spread').textContent = `Spread: ${fmtSEK(Math.abs(diff))}`;
+
+      const totalAbs = Math.max(1, mJ.totalValue + mE.totalValue);
+      const jShare = Math.min(85, Math.max(15, (mJ.totalValue / totalAbs) * 100));
+      document.getElementById('bar-justin').style.width = `${jShare}%`;
+      document.getElementById('bar-eddie').style.width = `${100 - jShare}%`;
+
+      // Render side-by-side portfolio cards
+      const grid = document.getElementById('portfolios-grid');
+      grid.innerHTML = ['justin', 'eddie'].map(key => {
+        const p = state[key];
+        const m = key === 'justin' ? mJ : mE;
+        const otherM = key === 'justin' ? mE : mJ;
+        const isLeader = m.totalPnL > otherM.totalPnL + 0.01;
+        const accentBorder = key === 'justin' ? 'border-t-4 border-t-indigo-600' : 'border-t-4 border-t-teal-500';
+        const badgeBg = key === 'justin' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-teal-50 text-teal-700 border-teal-200';
+
+        const rowsHtml = p.holdings.map(h => {
+          const isStock = h.type === 'stock';
+          const cost = isStock ? h.shares * h.buyPrice : h.costBasis;
+          const val = isStock ? h.shares * h.marketPrice : h.currentValue;
+          const pnl = val - cost;
+          const pnlPct = cost > 0 ? (pnl / cost) * 100 : 0;
+          const flashClass = priceFlashMap[h.id] === 'up' ? 'flash-up' : (priceFlashMap[h.id] === 'down' ? 'flash-down' : '');
+
+          const sourceBadgeColor =
+            h.quoteSource === 'Yahoo .ST' || h.quoteSource === 'Nasdaq' || h.quoteSource === 'Avanza' || h.quoteSource === 'Avanza NAV'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : (h.quoteSource === 'Manual'
+                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200');
+
+          return `
+            <tr class="border-b border-slate-100 hover:bg-slate-50/80 transition ${flashClass}">
+              <td class="py-3 pl-4 pr-2">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-semibold text-slate-900 text-xs sm:text-sm">${h.name}</span>
+                  ${h.avanzaUrl ? `<a href="${h.avanzaUrl}" target="_blank" rel="noopener" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 hover:bg-slate-200 transition">Avanza ↗</a>` : ''}
+                </div>
+                <div class="flex items-center gap-1.5 mt-1 text-[11px] text-slate-400">
+                  <span>${h.date || 'Dec 2'}</span>
+                  <span>&bull;</span>
+                  <span class="px-1.5 py-0.2 rounded border text-[10px] font-medium ${sourceBadgeColor}">
+                    ${h.quoteSource || 'Snapshot'}${h.quoteTime ? ' · ' + h.quoteTime : ''}
+                  </span>
+                </div>
+              </td>
+
+              <td class="py-3 px-2 text-right mono text-xs text-slate-700">
+                ${isStock ? `${fmtNum(h.shares, h.shares % 1 === 0 ? 0 : 2)} sh` : '<span class="text-slate-400">Fund</span>'}
+              </td>
+
+              <td class="py-3 px-2 text-right mono text-xs text-slate-600">
+                ${isStock ? fmtNum(h.buyPrice) : fmtNum(h.costBasis)}
+              </td>
+
+              <td class="py-3 px-2 text-right">
+                <button onclick="startInlinePriceEdit('${key}', '${h.id}')" title="Click to edit live market price" class="mono text-xs font-semibold text-slate-900 px-2 py-1 rounded-md border border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/60 transition">
+                  ${isStock ? fmtNum(h.marketPrice) : fmtNum(h.currentValue)}
+                </button>
+              </td>
+
+              <td class="py-3 px-2 text-right mono text-xs font-semibold text-slate-900">
+                ${fmtNum(val)}
+              </td>
+
+              <td class="py-3 px-2 text-right mono text-xs">
+                <div class="font-bold ${pnl >= 0 ? 'text-emerald-600' : 'text-rose-600'}">
+                  ${pnl >= 0 ? '+' : '−'}${fmtNum(Math.abs(pnl))}
+                </div>
+                <div class="text-[11px] ${pnl >= 0 ? 'text-emerald-600/80' : 'text-rose-600/80'}">
+                  ${fmtSignedPct(pnlPct)}
+                </div>
+              </td>
+
+              <td class="py-3 pl-1 pr-3 text-right">
+                <div class="inline-flex items-center gap-1">
+                  <button onclick="openEditModal('${key}', '${h.id}')" title="Edit position" class="p-1.5 rounded hover:bg-slate-200/70 text-slate-500 hover:text-slate-800 text-xs">✎</button>
+                  <button onclick="openSellModal('${key}', '${h.id}')" title="Sell / Trim" class="p-1.5 rounded hover:bg-emerald-100 text-slate-500 hover:text-emerald-700 text-xs">$</button>
+                  <button onclick="deleteHolding('${key}', '${h.id}')" title="Delete position" class="p-1.5 rounded hover:bg-rose-100 text-slate-400 hover:text-rose-600 text-xs">✕</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 card-shadow overflow-hidden flex flex-col ${accentBorder}">
+            <!-- Portfolio Header -->
+            <div class="p-5 border-b border-slate-100">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h2 class="text-xl font-extrabold text-slate-900">${p.name}</h2>
+                    ${isLeader ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">👑 Leader</span>` : ''}
+                    <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border ${badgeBg}">
+                      Capital: <button onclick="adjustCapital('${key}')" class="underline decoration-dotted hover:opacity-80 mono">${fmtSEK(p.initialCapital)}</button>
+                    </span>
+                  </div>
+                  <p class="text-xs text-slate-500 mt-1">
+                    Invested Cost: <span class="mono font-semibold text-slate-700">${fmtSEK(m.investedCost)}</span> &bull;
+                    Uninvested Cash: <span class="mono font-semibold text-slate-700">${fmtSEK(m.uninvestedCash)}</span>
+                  </p>
+                </div>
+
+                <button onclick="openAddModal('${key}')" class="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition shadow-xs">
+                  + Add Investment
+                </button>
+              </div>
+
+              <!-- 4 KPI Tiles -->
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4">
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <span class="text-[11px] font-medium text-slate-500 block">Total Portfolio Value</span>
+                  <span class="mono font-extrabold text-sm sm:text-base text-slate-900 mt-0.5 block">${fmtSEK(m.totalValue)}</span>
+                </div>
+
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <span class="text-[11px] font-medium text-slate-500 block">Total Profit / Loss</span>
+                  <span class="mono font-extrabold text-sm sm:text-base mt-0.5 block ${m.totalPnL >= 0 ? 'text-emerald-600' : 'text-rose-600'}">
+                    ${fmtSignedSEK(m.totalPnL)}
+                  </span>
+                </div>
+
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <span class="text-[11px] font-medium text-slate-500 block">Portfolio Return</span>
+                  <span class="mono font-extrabold text-sm sm:text-base mt-0.5 block ${m.returnPct >= 0 ? 'text-emerald-600' : 'text-rose-600'}">
+                    ${fmtSignedPct(m.returnPct)}
+                  </span>
+                </div>
+
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <span class="text-[11px] font-medium text-slate-500 block">Invested Market Val</span>
+                  <span class="mono font-bold text-sm text-slate-800 mt-0.5 block">${fmtSEK(m.marketValue)}</span>
+                  ${m.realizedPnL !== 0 ? `<span class="text-[10px] mono text-slate-500 block">Realized: ${fmtSignedSEK(m.realizedPnL)}</span>` : ''}
+                </div>
+              </div>
+            </div>
+
+            <!-- Holdings Table -->
+            <div class="overflow-x-auto flex-1">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-slate-50/90 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th class="py-2.5 pl-4 pr-2">Instrument</th>
+                    <th class="py-2.5 px-2 text-right">Qty</th>
+                    <th class="py-2.5 px-2 text-right">Buy / Cost</th>
+                    <th class="py-2.5 px-2 text-right">Mkt Price</th>
+                    <th class="py-2.5 px-2 text-right">Mkt Value</th>
+                    <th class="py-2.5 px-2 text-right">P&amp;L (SEK)</th>
+                    <th class="py-2.5 pl-1 pr-3 text-right">Edit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rowsHtml || `<tr><td colspan="7" class="py-8 text-center text-xs text-slate-400">No active holdings. Click "+ Add Investment" to deploy cash.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Footer Cash Row -->
+            <div class="px-4 py-3 bg-slate-50 border-t border-slate-200/80 flex items-center justify-between text-xs">
+              <span class="font-medium text-slate-600">Uninvested Cash Reserve (0.00% return)</span>
+              <span class="mono font-bold text-slate-800">${fmtSEK(m.uninvestedCash)}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      priceFlashMap = {};
+    }
+
+    // Boot
+    renderAll();
+    syncAllPrices(false);
+  </script>
+</body>
+</html>
